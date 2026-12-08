@@ -1,15 +1,24 @@
 ---
 name: comindware-log-analysis
-description: Analyze Comindware platform logs to diagnose incidents. Use when you need to find the root cause of an issue from Comindware logs (e.g. user mentions "логи Comindware", "анализ логов платформы"): performance problems, slow work and freezes/hangs, errors and exceptions, service crashes/restarts, integration and data exchange issues, authentication and licensing problems, database problems, change history (журнал изменений) not written. Runs an interview to determine the problem type and time window, then analyzes only the relevant log files from the user-provided directory within the specified period, and produces a detailed report with log excerpts, a timeline, and recommended solutions.
+description: Analyze Comindware platform logs to diagnose incidents. Use when you need to find the root cause of an issue from Comindware logs (e.g. user mentions "логи Comindware", "анализ логов платформы"): performance problems, slow work and freezes/hangs, errors and exceptions, service crashes/restarts, integration and data exchange issues, authentication and licensing problems, database problems, change history (журнал изменений) not written. Optionally anonymizes (obfuscates) the log dump first — IPs, hostnames, users, domains, secrets — then analyzes the relevant log files within the specified period, and produces a detailed report with log excerpts, a timeline, and recommended solutions.
 ---
 
 # Comindware Log Analysis
 
-Skill for investigating incidents from Comindware platform logs. Works in three steps: **Interview → Analysis → Report**.
+Skill for investigating incidents from Comindware platform logs. Works in four steps: **Interview → (optionally) Anonymize → Analyze → Report** (plus optional self-training).
+
+## Language policy (user-facing Russian, internal English)
+
+This skill file is written in **English** — it is the working language for the LLM's internal reasoning, search, and analysis. The **user communicates in Russian**, so:
+
+- **Ask all questions to the user in Russian** (use the `question` tool with Russian `question`, `header`, and option labels). The phrasing given below is English only to convey the intent — render it in natural Russian when asking.
+- **Write the final report in Russian** (Step 3), including headings, tables, and recommendations.
+- **Keep log excerpts and original message texts verbatim**, do not translate them (they may be English or Russian already) — quote them as-is.
+- **Translate the user's Russian answers into English internally** to drive the analysis and match them against the English markers/categories below. When quoting user input back, keep the user's original Russian wording.
 
 ## Step 1. Interview the user
 
-Before reading any logs, find out what the problem is. Ask questions and only proceed to analysis after the user has answered. Ask questions with the `question` tool; more than one category may be selected.
+Before reading any logs, find out what the problem is. Ask questions (in Russian — see the language policy) and only proceed to analysis after the user has answered. Ask questions with the `question` tool; more than one category may be selected.
 
 ### 1.1 Problem type
 
@@ -24,7 +33,7 @@ Ask the user to pick a category (multiple allowed):
 | Authentication and licensing | Login problems, authorization failures, expired/licensing errors |
 | Database | DB errors, slow queries, locks, data loss (data layer: Comindware ElasticData triple store on Apache Ignite — memory exhaustion, stalled checkpoints, node restarts); change history / «журнал изменений» not written (OpenSearch journal service — see 2.2g) |
 
-Typical user phrasings map to categories as follows:
+Typical user phrasings map to categories as follows (user wording is Russian; translate internally to match):
 
 - «платформа зависла / тормозит / таймауты» → Performance (see 2.2f);
 - «журнал изменений не записывается / история не отображается» → journal service / Database (see 2.2g);
@@ -32,11 +41,11 @@ Typical user phrasings map to categories as follows:
 - «процесс зациклился» → process log (see 2.2h);
 - «ошибка скриптовой операции / кнопки» → Errors + scenario log (see 2.2h);
 - «не входит / слетела лицензия после переезда сервера» → Authentication and licensing (see 2.2d);
-- «перестала открываться таблица / не отображаются кнопки или значения» → Errors; check the KB troubleshooting articles (see KB references appendix).
+- «перестала открываться таблица / не отображаются кнопки или значения» → Errors; check the KB troubleshooting articles (see the «Knowledge base (mkdocs)» appendix — internal reference only, do not cite in the report).
 
 ### 1.2 Clarifying questions
 
-After the category is chosen, ask follow-ups (not all at once — only the ones relevant to the selected category):
+After the category is chosen, ask follow-ups (in Russian; not all at once — only the ones relevant to the selected category):
 
 - When did the problem start (time, date, time zone)? Is there an exact event time?
 - What was the user doing at the moment of the failure (concrete scenario)?
@@ -47,16 +56,18 @@ After the category is chosen, ask follow-ups (not all at once — only the ones 
 
 ### 1.3 Path to the logs
 
-Ask the user to provide the **directory that contains all incident logs**. This can be:
+Ask the user (in Russian) to provide the **directory that contains all incident logs**. This can be:
 - the standard `logs` folder of a Comindware installation;
 - an incident dump (a folder or an unpacked archive);
 - any directory with platform and system logs.
 
 If the path is not given, do not start the analysis — ask for it.
 
+Whether the raw directory is read directly or only used as input for the anonymizer depends on the anonymization decision in 1.5 (see 2.0).
+
 ### 1.4 Analysis period (required)
 
-Logs are large — analyze **only** the records within the incident window, otherwise tokens are wasted. Always ask the user for:
+Logs are large — analyze **only** the records within the incident window, otherwise tokens are wasted. Always ask the user (in Russian) for:
 
 - **Window start** date and time (from).
 - **Window end** date and time (to).
@@ -71,13 +82,65 @@ Rules:
 
 Before analyzing, write down the selected window: `from <datetime> to <datetime>, TZ=<time zone>`.
 
+### 1.5 Anonymization of the dump (ask before analysis)
+
+Ask the user (in Russian) whether to anonymize the log dump before analysis, e.g.:
+
+> «Обезличить логи перед анализом? Будут замаскированы IP-адреса, имена хостов и машин, домены, логины, e-mail, секреты и лицензионные ключи. Для боевого/клиентского стенда это рекомендуется (NDA). Если стенд тестовый и данные не конфиденциальны, можно пропустить — это сэкономит время.»
+
+Rules:
+- **Recommend anonymization** for any production/customer stand and whenever NDA applies.
+- **Allow skipping** only when the user explicitly confirms the stand is test/non-sensitive (e.g. «стенд тестовый», «данные не конфиденциальны»).
+- If the user is unsure whether the data is sensitive — anonymize (safe default).
+- Record the decision: `anonymize: yes | no`. It drives 2.0.
+
+### 1.6 Report output (ask before finishing)
+
+Ask the user (in Russian) whether a report is needed at all and in which format, e.g.:
+
+> «Нужен ли отчёт по результатам анализа и в каком формате — HTML (оформленный, в стиле Comindware), Markdown, оба или без отчёта (только вывод в чат)?»
+
+Rules:
+- Record the decision: `report: html | md | both | none` (default **both**).
+- **Deliverable location (convention):** write the report inside the **analyzed log directory** — create a `report-review/` subfolder there and name each file `report-<standname>-<YYYYMMDD-HHmmss>.<ext>` (e.g. `<logs>/report-review/report-demo3-20261013-164417.html`). `<standname>` comes from 2.1; the timestamp is the generation time. Do **not** put reports in the skill/repo directory.
+- `none` → skip the Step 3 file output and present the findings only in the chat.
+- If the user gives an explicit path, follow it instead of the convention.
+
 ## Step 2. Analyze the logs
+
+### 2.0 Anonymize the dump (only if chosen in 1.5)
+
+If the decision in 1.5 is **yes (anonymize)** — this is the NDA/privacy gate: never open, grep, glob, or read the original log directory with your tools. The raw logs must not reach the LLM; all analysis is done on the masked copy.
+
+Required sequence:
+
+1. Ask the user (in Russian) whether they want to add extra terms to mask — organization name, domain, machine names, account/login names that are not auto-detected. Collect them into a plain text file (one term per line).
+2. Run the anonymizer from the skill directory over the directory the user provided in 1.3 and write a masked copy:
+
+   ```
+   python <skill_dir>/scripts/anonymize_logs.py "<original_logs_dir>" -o "<original_logs_dir>-anonymized"
+   # with extra terms:
+   python <skill_dir>/scripts/anonymize_logs.py "<original_logs_dir>" -o "<original_logs_dir>-anonymized" --terms "<terms.txt>" --stand "<standname>"
+   ```
+
+   Options: `--terms FILE` (extra names to mask), `--stand NAME` (additional term, repeatable), `--binary skip|copy` (default `skip`), `--dry-run`, `--case-sensitive`. Stand name is auto-detected from the layout (`<name>_logs/`, `<name>.yml`, `comindware<name>.service`).
+3. From this point on, **treat the output directory as the only source of logs**. Replace every subsequent reference to "the given directory" (2.1, 2.3, etc.) with the anonymized copy.
+
+How anonymization stays analysis-safe:
+- It is **deterministic**: the same original value always maps to the same pseudonym, within a run and across runs (same salt). Correlation by `RequestId`, `sessionId`, host, or IP is therefore preserved.
+- Timestamps, durations, ports, log levels, message texts, and technical markers (`psa.*`, `psf.*`, `event.N`, `lst.N`, `formRule.*`, `bruleDef.*`, cache names) are kept intact.
+- Masked: IPv4/IPv6, MAC, e-mail, UUID, Windows SID, URL hosts, user home paths, host-like `key: value` (fqdn, clusterName, mq.name, db.name, ...), FQDN, secrets (password/token/apiKey/Authorization/connection strings) and license keys, plus the extra terms.
+- **No mapping table is produced** — the transformation is one-way. If the report needs to name a real host/user, ask the user to correlate the pseudonyms manually.
+
+If the decision in 1.5 is **no (skip, test stand)** — analyze the original directory from 1.3 directly; do not run the anonymizer. Warn the user once (in Russian) that raw logs will be sent to the LLM. All later references to "the given directory" mean that original directory.
+
+(For the yes-branch: if Python is not available, stop and tell the user — do not fall back to reading the raw logs.)
 
 ### 2.1 First inspect the structure
 
 Before deep searching:
 1. If `LEARNINGS.md` exists in the skill directory (the folder containing this `SKILL.md`), read it and apply the recorded lessons (markers, correlations, methodologies) during this analysis.
-2. List the contents of the given directory (recursively).
+2. List the contents of the directory selected in 2.0 (recursively): the anonymized copy if 1.5 = yes, otherwise the original directory.
 3. Determine the stack and deployment type from the file inventory (do not ask the user — derive it from the logs):
    - **Windows/IIS deployment**: IIS logs (`W3SVC*.log`, `u_ex*.log`), `*.evtx` Windows Event logs;
    - **Linux deployment**: nginx (`access.log`/`error.log` rotation), `*.service` systemd units, `journal.log` (systemd journal dump), Kafka (`kafka/`, `kafkaClient_*.log`), Apache Ignite (`igniteClient_*.log`, `ignite/Ignite.config`), `journalservice/` (OpenSearch/Elasticsearch transaction-journaling service — powers the change history, see 2.2g);
@@ -521,7 +584,34 @@ If data is insufficient, tell the user exactly which logs are missing and for wh
 
 ## Step 3. Report
 
-Write a detailed report. Structure:
+Write a detailed report **in Russian** (see the language policy) — headings, tables, and recommendations in Russian; keep log excerpts and original message texts verbatim, without translation.
+
+Produce the format(s) chosen in 1.6 (default **both**) from the same content:
+- **Markdown** — primary, easy to edit/quote;
+- **HTML** — a styled, self-contained file in the Comindware design, built from `templates/report-template.html` (same sections and wording as the Markdown). See 3.0.
+
+**Output location (convention).** Write the report(s) inside the analyzed log directory (from 1.3, or the anonymized copy from 2.0): create a `report-review/` subfolder there and name each file `report-<standname>-<YYYYMMDD-HHmmss>.<ext>` — e.g. `<logs>/report-review/report-demo3-20261013-164417.html` (or `.md`). Never place reports in the skill/repo directory; follow another path only if the user explicitly asks.
+
+Structure (both formats):
+
+### 3.0 HTML report (Comindware design)
+
+Produce `report.html` from `templates/report-template.html` (in the skill directory). The template is **self-contained** (inline CSS + embedded logo) and already styled after the Comindware platform UI.
+
+How to build it:
+1. Copy `templates/report-template.html` to the output path from Step 3 (`<logs>/report-review/report-<standname>-<YYYYMMDD-HHmmss>.html`).
+2. Replace every `{{PLACEHOLDER}}` with the incident data. Key groups:
+   - header/meta: `{{STAND}}`, `{{PERIOD_FROM}}`, `{{PERIOD_TO}}`, `{{TZ}}`, `{{GENERATED_AT}}` (current date/time);
+   - summary (3.1): `{{PROBLEM_TYPE}}`, `{{SEVERITY}}` + `{{SEVERITY_CLASS}}` (`critical|high|medium|low`), `{{ROOT_CAUSE}}`, `{{COMPONENT_*}}`;
+   - timeline (3.2): `{{EVENT_N_TIME}}`, `{{EVENT_N_SOURCE}}`, `{{EVENT_N_LEVEL}}`, `{{EVENT_N_TEXT}}`;
+   - analysis (3.3): `{{FINDING_N_TITLE}}`, `{{FINDING_N_WHY}}`, `{{FINDING_N_FILE}}`, `{{FINDING_N_LINE}}`, `{{FINDING_N_EXCERPT}}`;
+   - solutions (3.4): `{{SOLUTION_*}}`, `{{EFFECT_*}}`;
+   - missing data (3.5): `{{MISSING_DATA_*}}`.
+3. Duplicate the blocks marked `<!-- REPEAT ... -->` for each event/finding/solution; delete the block marked `<!-- OPTIONAL ... -->` (3.5) when not needed.
+4. Keep log excerpts verbatim inside `<pre class="log">...</pre>`; HTML-escape reserved characters (`&`→`&amp;`, `<`→`&lt;`, `>`→`&gt;`).
+5. The HTML must mirror the Markdown content — same sections, wording, and excerpts (Markdown is the source of truth; the HTML is the same report in the Comindware design, suitable for printing/PDF via the browser).
+
+Do not add a KB article list or citations to either format (see the «Knowledge base (mkdocs)» appendix).
 
 ### 3.1 Summary (brief)
 - Problem type (from the interview).
@@ -547,7 +637,7 @@ For each problem — concrete administrator actions, from simple to complex:
 - strategic (architecture: scaling, version upgrade, custom development).
 - For each solution — the expected effect and signs that it worked.
 
-KB-backed actions to consider (KB «Факторы, влияющие на производительность. Рекомендации по оптимизации» and related — see the KB references appendix):
+Platform-appropriate actions to consider (verify specifics against the local KB repo if needed — see the «Knowledge base (mkdocs)» appendix; the KB is an internal source, do not cite it in the report):
 
 - isolate a suspect component by stopping it on the «Управление системными службами» page («Администрирование» → «Инфраструктура») — debugging aid only;
 - antivirus exclusions for Ignite/Kafka/OpenSearch directories and instance directories (`Streams`, `Database`, `Temp`);
@@ -611,35 +701,29 @@ If a lesson is big or recurring, you may also propose changes to `SKILL.md` itse
 
 Before starting a new analysis (in Step 2), if `LEARNINGS.md` exists in the skill directory, read it and apply relevant lessons: use the recorded markers, correlations, and methodologies from the start.
 
-## KB references (Comindware Platform Knowledge Base)
+## Knowledge base (mkdocs) — internal reference only
 
-Cite these articles in reports (Step 3) so administrators can follow the official documentation. `kbId`s below are for the current KB (kb.comindware.ru); **ids differ between platform versions** (v5/v6 branches) — cite article titles first, ids second. Article titles are in Russian.
+Use the Comindware knowledge base **as reference material during the analysis (Step 2), not as report content**. Do **not** put a list of KB articles, `kbId`s, or links into the report (Step 3) — the report is built only from the logs and the interview. The KB is there to help you understand the platform and confirm a diagnosis; the administrator does not need the article list in the review.
 
-| Topic | Article title | kbId |
-|-------|---------------|------|
-| File logs: types, naming, contents, NLog config | Подсистема журналирования | 5557 |
-| Log event format examples (audit/security events) | Примеры событий в файловых журналах | 5559 |
-| Default directories (Linux/Windows) | Пути и содержимое директорий экземпляра ПО | 5561 |
-| Instance YML directives, component/service configuration | Конфигурация экземпляра, компонентов ПО и служб. Настройка | 5554 |
-| Architecture: ElasticData, Ignite, OpenSearch, Kafka, nginx, Zabbix | Развёртывание ПО. Архитектура и ИТ-ландшафт | 5443 |
-| Change history not written: diagnostics, reindexing | Журнал изменений не записывается. Диагностика и исправление | 5139 |
-| Performance factors and optimization | Факторы, влияющие на производительность. Рекомендации по оптимизации | 5165 |
-| Load testing (JMeter + platform journals) | Нагрузочное тестирование | 5153 |
-| Licensing: activation, hardware binding, named/concurrent | Лицензирование. Активация, назначение, отзыв и продление лицензий | 5616 |
-| UI event journals (sessions, OData, operations, AD, tracing) | Журналы событий. Типы, просмотр, цепочки событий | 5614 |
-| Monitoring dashboards | Мониторинг. Просмотр диаграмм | 5617 |
-| Performance page (processes, scripts, services, messages, expressions) | Производительность. Просмотр и сброс показателей | 5620 |
-| Log download and logging configuration | Конфигурация журналирования | 5618 |
-| Process errors: `hasTokenError`, notifications | Ошибки в процессе. Отслеживание | 5163 |
-| Looped process | Зациклился процесс — что делать? | 5176 |
-| Script operation error | Ошибка выполнения скриптовой операции | 5177 |
-| Table stops opening (Object reference…) | Перестала открываться таблица (ошибка Object reference…) | 5168 |
-| Reference field values not shown | Не отображаются значения в ссылочном поле | 5180 |
-| Stopping/starting system services | Управление системными службами | (internal) |
+Source: the **local KB repository** (`cbap-mkdocs-ru`, the MkDocs source of kb.comindware.ru). Its location and version come from the environment files (`.env`; template in `.env-example`):
+
+| Variable | Purpose |
+|----------|---------|
+| `CMW_KB_REPO_PATH` | Path to the local KB repository (primary source) |
+| `CMW_KB_DOCS_RU` / `CMW_KB_DOCS_EN` | Documentation directories inside the repo (`docs/ru`, `docs/en`) |
+| `CMW_KB_VERSION` | Product documentation branch to consult: `v5` or `v6` |
+| `CMW_KB_ARTICLE_MAP_*` | `kbId → file name` maps at the repo root (resolve a `kbId` to an article file) |
+| `CMW_KB_MCP_URL` | KB MCP endpoint — fallback when the local repo is unavailable |
+
+How to use:
+1. Before/while analyzing, if a log symptom or platform concept needs official confirmation, search the local KB repo (`CMW_KB_REPO_PATH`, respecting `CMW_KB_VERSION`) with Grep/Glob/Read — read only the relevant articles.
+2. If the local repo is not available, fall back to the KB MCP endpoint (`CMW_KB_MCP_URL`; tools `get_knowledge_base_articles` and `ask_comindware`).
+3. Apply what you learn to the analysis and to the wording of the recommendations — but do **not** quote or cite the articles in the report.
 
 ## Practical notes
 
-- Work with files in the given directory using search tools (Glob/Grep/Read); do not copy logs anywhere unless necessary.
+- **Anonymization is optional and asked in 1.5 (2.0).** For production/customer stands always anonymize and work only with the masked copy; skip only for test/non-sensitive stands confirmed by the user.
+- Work with files in the selected directory (anonymized copy, or the original if anonymization was skipped) using search tools (Glob/Grep/Read); do not copy logs anywhere unless necessary.
 - Strictly limit the analysis to the from–to window from the interview: do not read records outside the period; skip log files that do not intersect the window.
 - For large logs, use selective reads of found lines and time filtering instead of reading whole files. If a file is too large even for targeted reads, narrow the window or ask the user to provide an extract.
 - If log files are not UTF-8 (e.g., Windows-1251), account for that when reading.

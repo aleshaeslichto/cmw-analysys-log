@@ -1,0 +1,6 @@
+# Local environment — machine-specific paths, never commit
+.env
+
+# Python
+__pycache__/
+*.py[cod]
